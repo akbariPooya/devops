@@ -1,90 +1,71 @@
 #!/bin/bash
 set -e
 
-echo "Install Docker..."
-
-# Remove last docker
+echo "=== 1. Removing old Docker installations ==="
 sudo apt-get remove -y docker docker-engine docker.io containerd runc || true
 
-# Install prerequisite
+echo "=== 2. Installing prerequisites ==="
 sudo apt-get update -y
 sudo apt-get install -y ca-certificates curl gnupg lsb-release software-properties-common
 
-# Add GPG key of Docker
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
+echo "=== 3. Adding Docker GPG Key & Repository ==="
+# Remove old keyring if exists to avoid prompt hangs
+sudo rm -f /usr/share/keyrings/docker-archive-keyring.gpg
 
-# Add Docker resource and in apt
+# Download and add GPG key with --yes to prevent prompt hanging
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor --yes -o /usr/share/keyrings/docker-archive-keyring.gpg
+sudo chmod a+r /usr/share/keyrings/docker-archive-keyring.gpg
+
+# Add Docker repository
 echo \
   "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu \
   $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
 
-# Install and update Docker Engine
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io
+echo "=== 4. Updating package index and installing Docker ==="
+# Essential step: update apt index after adding docker repository
+sudo apt-get update -y
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
 sudo docker --version
+sudo docker compose version
 
-sudo mkdir -p ~/.docker/cli-plugins
-sudo curl -SL https://github.com/docker/compose/releases/download/v2.27.0/docker-compose-linux-x86_64 -o ~/.docker/cli-plugins/docker-compose
-sudo chmod +x ~/.docker/cli-plugins/docker-compose
-
-echo "Install Docker is done."
-
-# Restart Docker service
+echo "=== 5. Restarting Docker Service and adding user to group ==="
 sudo systemctl daemon-reload
-sudo systemctl restart docker
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
 
-# Add current user in docker group
-sudo usermod -aG docker $USER
-
-# Install Portainer
-echo "Install Portainer..."
-
-# Remove old container
+echo "=== 6. Installing Portainer ==="
+# Remove existing portainer container if any
 sudo docker rm -f portainer || true
+sudo docker volume create portainer_data || true
 
-# Download and run Portainer(last version)
-sudo docker volume create portainer_data
-
-echo "Install Protainer is done."
-
-echo "Running Protainer..."
-
-
-sudo docker run -d -p 9000:9000 \
+# Run Portainer (exposing both 9000 HTTP and 9443 HTTPS)
+sudo docker run -d \
+  -p 9000:9000 \
+  -p 9443:9443 \
   --name=portainer \
   --restart=always \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v portainer_data:/data \
   portainer/portainer-ce:latest
 
+echo "=== 7. Installing GitHub CLI, Git, Make, Zip/Unzip ==="
+# Add GitHub CLI repository properly
+sudo rm -f /usr/share/keyrings/githubcli-archive-keyring.gpg
+curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg 2>/dev/null
+sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
 
-echo "The Portainer is run."
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
 
-# Install Git
-echo "Install Git..."
-sudo apt-get install -y git
+sudo apt-get update -y
+sudo apt-get install -y git gh zip unzip make
 
-# Install GitHub CLI (gh)
-echo "Install GitHub CLI..."
-
-# Add GitHub CLI resource
-# type -p curl >/dev/null || sudo apt-get install curl -y
-# curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
-# sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
-# echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
-# sudo apt-get update -y
-sudo apt-get install -y gh
-
-echo "Install zip and unzip"
-
-sudo apt-get install -y zip unzip
-
-echo "Install Make"
-
-sudo apt-get install make
-
-echo "Installation and control were successful."
-
-echo "To apply the docker group changes, log out and log back in or run the following command:"
-
-echo "    newgrp docker"
+echo "=========================================================="
+echo " Installation completed successfully! "
+echo " Portainer is running at: "
+echo "   - http://<YOUR_SERVER_IP>:9000 "
+echo "   - https://<YOUR_SERVER_IP>:9443 "
+echo ""
+echo " To apply docker group permissions without rebooting, run: "
+echo "     newgrp docker "
+echo "=========================================================="
